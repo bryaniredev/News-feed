@@ -49,6 +49,11 @@ async function itemsFromPage(src, limit) {
   const { text, url } = await fetchText(src.page);
   const links = scrapeArticleLinks(text, url, { pattern: src.linkPattern, limit });
   log(`  scraped ${links.length} links from ${src.page}`);
+  if (!links.length) {
+    // Show what the page did link to, to help fix the source's linkPattern.
+    const hrefs = [...new Set([...text.matchAll(/href=["']([^"'#]+)["']/g)].map((m) => m[1]))].slice(0, 25);
+    log(`  page was ${url} (${text.length} bytes); first links: ${hrefs.join(' ')}`);
+  }
   return links.map((l) => ({ ...l, summary: '', published: null, image: '', scraped: true }));
 }
 
