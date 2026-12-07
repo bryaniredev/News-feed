@@ -1,5 +1,14 @@
 // Every source the app shows. `feeds` are tried in order; if none of them
 // returns items, the `page` is scraped for article links instead.
+//
+// Optional per-source filters:
+//   exclude     regex tested against each item's title and URL; matches are dropped
+//   include     regex the item's URL must match
+//   maxAgeDays  drop items published longer ago than this (default 7)
+
+// Shopping posts: deals, coupons, discounts and gift guides.
+const SHOPPING =
+  /\b(deals?|coupons?|promo codes?|discount(s|ed)?|black friday|cyber monday|prime day|gift guides?|lowest price|price drops?|\d+ ?% off|\d+ percent off)\b|[$£€]\s?\d[\d.,]*\s+off\b|\/(deals|coupons?|shopping)\//i;
 
 export const NEWS_SOURCES = [
   {
@@ -21,33 +30,98 @@ export const NEWS_SOURCES = [
     limit: 25,
   },
   {
+    // Stands in for r/todayilearned: Wikipedia's "Did you know…?" facts, one card per fact.
+    id: 'wiki-dyk',
+    name: 'Did You Know',
+    section: 'news',
+    color: '#36c',
+    kind: 'wikipedia-dyk',
+    page: 'https://en.wikipedia.org/wiki/Main_Page',
+    limit: 27,
+  },
+  {
+    id: 'atlas-obscura',
+    name: 'Atlas Obscura',
+    section: 'news',
+    color: '#9c6b30',
+    page: 'https://www.atlasobscura.com/',
+    feeds: ['https://www.atlasobscura.com/feeds/latest'],
+    exclude: SHOPPING,
+    limit: 15,
+  },
+  {
+    id: 'smithsonian',
+    name: 'Smithsonian',
+    section: 'news',
+    color: '#1b4f8a',
+    page: 'https://www.smithsonianmag.com/smart-news/',
+    feeds: ['https://www.smithsonianmag.com/rss/smart-news/', 'https://www.smithsonianmag.com/rss/latest_articles/'],
+    exclude: SHOPPING,
+    limit: 15,
+  },
+];
+
+export const TECH_SOURCES = [
+  {
+    id: 'verge',
+    name: 'The Verge',
+    section: 'tech',
+    color: '#5200ff',
+    page: 'https://www.theverge.com/',
+    feeds: ['https://www.theverge.com/rss/index.xml'],
+    exclude: SHOPPING,
+    limit: 20,
+  },
+  {
+    id: 'engadget',
+    name: 'Engadget',
+    section: 'tech',
+    color: '#00b2e3',
+    page: 'https://www.engadget.com/',
+    feeds: ['https://www.engadget.com/rss.xml'],
+    exclude: SHOPPING,
+    limit: 20,
+  },
+  {
+    id: 'ars',
+    name: 'Ars Technica',
+    section: 'tech',
+    color: '#ff4e00',
+    page: 'https://arstechnica.com/',
+    feeds: ['https://feeds.arstechnica.com/arstechnica/index'],
+    exclude: SHOPPING,
+    limit: 20,
+  },
+  {
     id: 'wired',
     name: 'WIRED',
-    section: 'news',
+    section: 'tech',
     color: '#111111',
     page: 'https://www.wired.com/',
     feeds: ['https://www.wired.com/feed/rss'],
-    limit: 25,
+    exclude: SHOPPING,
+    limit: 20,
   },
   {
-    id: 'til',
-    name: 'r/todayilearned',
-    section: 'news',
-    color: '#ff4500',
-    kind: 'reddit',
-    subreddit: 'todayilearned',
-    page: 'https://www.reddit.com/r/todayilearned/',
-    limit: 30,
+    // Stands in for r/Futurology.
+    id: 'new-atlas',
+    name: 'New Atlas',
+    section: 'tech',
+    color: '#e5322d',
+    page: 'https://newatlas.com/',
+    feeds: ['https://newatlas.com/index.rss'],
+    exclude: SHOPPING,
+    limit: 20,
   },
   {
-    id: 'futurology',
-    name: 'r/Futurology',
-    section: 'news',
-    color: '#0079d3',
-    kind: 'reddit',
-    subreddit: 'Futurology',
-    page: 'https://www.reddit.com/r/Futurology/',
-    limit: 30,
+    id: 'singularity-hub',
+    name: 'Singularity Hub',
+    section: 'tech',
+    color: '#0a8f8f',
+    page: 'https://singularityhub.com/',
+    feeds: ['https://singularityhub.com/feed/'],
+    exclude: SHOPPING,
+    limit: 15,
   },
 ];
 
@@ -63,6 +137,18 @@ export const REVIEW_SOURCES = [
     feeds: ['https://feeds.feedburner.com/ign/games-reviews', 'https://www.ign.com/rss/v2/articles/feed?categories=review'],
     maxAgeDays: 7,
     limit: 30,
+  },
+  {
+    id: 'pushsquare',
+    name: 'Push Square',
+    section: 'reviews',
+    color: '#0072ce',
+    page: 'https://www.pushsquare.com/reviews/ps5',
+    feeds: ['https://www.pushsquare.com/feeds/reviews', 'https://www.pushsquare.com/feeds/latest'],
+    linkPattern: /^\/reviews\/ps5\/[^/]+$/,
+    include: /\/reviews\/ps5\//,
+    maxAgeDays: 7,
+    limit: 20,
   },
 ];
 

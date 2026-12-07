@@ -120,6 +120,7 @@ export function parseFeed(xmlText) {
       image: itemImage(it),
       author: stripHtml(text(it['dc:creator']) || text(it.author)),
       categories: arr(it.category).map(text),
+      contentHtml: text(it['content:encoded']) || text(it.description),
       raw: it,
     }));
   }
@@ -305,6 +306,39 @@ function jsonLd(document) {
 }
 
 const quietConsole = new VirtualConsole();
+
+// Splits a Wikipedia "Did you know…" block into its hooks, each with the
+// article it features (the bold link).
+export function parseDykHooks(html, base = 'https://en.wikipedia.org/') {
+  const doc = new JSDOM(`<div>${html}</div>`, { virtualConsole: quietConsole }).window.document;
+  const hooks = [];
+  for (const li of doc.querySelectorAll('li')) {
+    const text = li.textContent.replace(/\s+/g, ' ').trim();
+    if (!/^(\.\.\.|…)\s*that\b/i.test(text)) continue;
+    const a = li.querySelector('b a[href]') || li.querySelector('a[href]');
+    if (!a) continue;
+    let url;
+    try {
+      url = new URL(a.getAttribute('href'), base).toString();
+    } catch {
+      continue;
+    }
+    if (!/\/wiki\/[^:]+$/.test(new URL(url).pathname)) continue;
+    hooks.push({ text: text.replace(/^(\.\.\.|…)\s*/, '').replace(/\s*\((pictured|illustrated|shown)[^)]*\)/gi, ''), url });
+  }
+  return hooks;
+}
+
+// Cleans an HTML fragment (e.g. a feed's full-text body) the same way as an
+// extracted article.
+export function cleanFragment(html, baseUrl) {
+  const doc = new JSDOM(`<article>${html}</article>`, { virtualConsole: quietConsole }).window.document;
+  const root = doc.querySelector('article');
+  fixLazyImages(doc);
+  sanitize(doc, root, baseUrl);
+  const textContent = root.textContent.replace(/\s+/g, ' ').trim();
+  return { contentHtml: root.innerHTML.trim(), textContent, readingMinutes: Math.max(1, Math.round(textContent.split(' ').length / 230)) };
+}
 
 // Fetches a page and returns its metadata plus a cleaned reader-mode body.
 export async function extractArticle(url) {

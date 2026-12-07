@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { extractArticle, parseFeed, scrapeArticleLinks } from './lib.mjs';
+import { cleanFragment, extractArticle, parseDykHooks, parseFeed, scrapeArticleLinks } from './lib.mjs';
 import { quickSummary } from '../site/tldr.js';
 
 test('parses RSS 2.0 with media images', () => {
   const items = parseFeed(`<?xml version="1.0"?>
-    <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>
+    <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
       <item><title><![CDATA[Big &amp; bold news]]></title><link>https://example.com/a/one-two-three-four</link>
         <description><![CDATA[<p>Hello <b>world</b></p>]]></description><pubDate>Fri, 23 Oct 2026 10:00:00 GMT</pubDate>
         <media:content url="https://img.example.com/small.jpg" width="100" medium="image"/>
         <media:content url="https://img.example.com/large.jpg" width="1200" medium="image"/>
-        <dc:creator>Jane</dc:creator></item>
+        <dc:creator>Jane</dc:creator><content:encoded><![CDATA[<p>Full body</p>]]></content:encoded></item>
       <item><title>Second</title><link>https://example.com/b</link><enclosure url="https://img.example.com/e.png" type="image/png"/></item>
     </channel></rss>`);
   assert.equal(items.length, 2);
@@ -21,6 +21,7 @@ test('parses RSS 2.0 with media images', () => {
   assert.equal(items[0].published, '2026-10-23T10:00:00.000Z');
   assert.equal(items[0].author, 'Jane');
   assert.equal(items[1].image, 'https://img.example.com/e.png');
+  assert.equal(items[0].contentHtml, '<p>Full body</p>');
 });
 
 test('parses Atom (Reddit style)', () => {
@@ -102,4 +103,21 @@ test('quick summary picks a few key sentences in order', () => {
   const out = quickSummary(text, 'Dublin housing plan announced').split('\n');
   assert.equal(out.length, 3);
   assert.ok(out.every((s) => /housing|Dublin/.test(s)));
+});
+
+test('splits Wikipedia "Did you know" hooks', () => {
+  const hooks = parseDykHooks(`<ul>
+    <li>... that the <b><a href="/wiki/Great_Wall_of_China">Great Wall</a></b> (pictured) is not visible from space?</li>
+    <li>... that <a href="/wiki/Ada_Lovelace">Ada Lovelace</a> wrote the first <b><a href="/wiki/Computer_program">program</a></b>?</li>
+    <li><a href="/wiki/Wikipedia:Recent_additions">Archive</a></li></ul>`);
+  assert.deepEqual(hooks, [
+    { text: 'that the Great Wall is not visible from space?', url: 'https://en.wikipedia.org/wiki/Great_Wall_of_China' },
+    { text: 'that Ada Lovelace wrote the first program?', url: 'https://en.wikipedia.org/wiki/Computer_program' },
+  ]);
+});
+
+test('cleans a feed body like an extracted article', () => {
+  const out = cleanFragment('<p onclick="x()">Hello <a href="/a">there</a></p><script>bad()</script><img src="/i.jpg">', 'https://site.example/post');
+  assert.equal(out.contentHtml, '<p>Hello <a href="https://site.example/a">there</a></p><img src="https://site.example/i.jpg">');
+  assert.equal(out.textContent, 'Hello there');
 });

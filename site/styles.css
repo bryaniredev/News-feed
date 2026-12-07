@@ -235,7 +235,7 @@ main { max-width: 960px; margin: 0 auto; padding: 4px 16px 64px; }
 .card.hero .card-body { padding: 0 16px 16px; }
 .card.hero .card-title { font-size: 21px; line-height: 1.25; font-family: var(--serif); font-weight: 700; }
 .card.no-img { grid-template-columns: 1fr; }
-.card.reddit .card-title { font-family: var(--serif); font-weight: 600; font-size: 17px; }
+.card.fact .card-title { font-family: var(--serif); font-weight: 600; font-size: 17px; }
 
 .score {
   display: inline-grid;

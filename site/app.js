@@ -4,7 +4,8 @@ const PAGE_SIZE = 24;
 
 const TABS = [
   { id: 'news', label: 'For you', section: 'news' },
-  { id: 'reviews', label: 'PS5 Reviews', section: 'reviews' },
+  { id: 'tech', label: 'Tech', section: 'tech' },
+  { id: 'reviews', label: 'Reviews', section: 'reviews' },
   { id: 'trending', label: 'Trending' },
   { id: 'sports', label: 'Sport', section: 'sports' },
 ];
@@ -67,6 +68,15 @@ function compact(n) {
 function host(url) {
   try {
     return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+// "https://en.wikipedia.org/wiki/Foo_bar" → "Foo bar"
+function wikiTitle(url) {
+  try {
+    return decodeURIComponent(new URL(url).pathname.split('/wiki/')[1] || '').replace(/_/g, ' ');
   } catch {
     return '';
   }
@@ -172,27 +182,20 @@ function cardHtml(item, index) {
   const src = sourceById(item.source);
   const hero = index % 9 === 0 && item.image;
   const shielded = item.section === 'sports' && settings.sport === 'shield' && !state.revealed.has(item.id);
-  const reddit = item.reddit || item.source === 'til';
-  const classes = ['card', hero && 'hero', !item.image && 'no-img', shielded && 'shielded', reddit && 'reddit'].filter(Boolean).join(' ');
+  const classes = ['card', hero && 'hero', !item.image && 'no-img', shielded && 'shielded', item.fact && 'fact'].filter(Boolean).join(' ');
   const meta = [];
   if (item.published) meta.push(timeAgo(item.published));
-  if (reddit) {
-    if (item.score != null) meta.push(`▲ ${compact(item.score)}`);
-    if (item.comments != null) meta.push(`${compact(item.comments)} comments`);
-    if (item.link && host(item.link)) meta.push(host(item.link));
-  } else {
-    if (item.readingMinutes) meta.push(`${item.readingMinutes} min read`);
-  }
+  if (item.fact) meta.push(`Wikipedia: ${wikiTitle(item.url)}`);
+  else if (item.readingMinutes) meta.push(`${item.readingMinutes} min read`);
   if (item.platforms?.length && item.section === 'reviews') meta.push(item.platforms.slice(0, 3).join(', '));
   const score =
     item.section === 'reviews' && item.score != null
-      ? `<span class="score ${scoreClass(item.score, item.scoreMax)}" title="IGN score">${esc(item.score)}</span>`
+      ? `<span class="score ${scoreClass(item.score, item.scoreMax)}" title="Review score">${esc(item.score)}</span>`
       : '';
-  const title = item.source === 'til' ? item.title.replace(/^TIL:?\s*(that\s+)?/i, (m, that) => (that ? 'TIL that ' : 'TIL ')) : item.title;
   return `<article class="${classes}" tabindex="0" data-id="${item.id}">
     <div class="card-body">
       <div class="card-src">${badge(src)}<span>${esc(src.name)}</span>${hero ? '' : score}</div>
-      <h3 class="card-title">${esc(title)}</h3>
+      <h3 class="card-title">${esc(item.title)}</h3>
       ${hero && item.summary ? `<p class="card-sum">${esc(item.summary)}</p>` : ''}
       <div class="card-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join('')}</div>
     </div>
@@ -211,7 +214,7 @@ function renderMore() {
 
 function sectionHeader(tab) {
   if (tab.id === 'reviews') {
-    return `<h2 class="section-title">PS5 reviews</h2><p class="section-sub">IGN reviews of PS5 games from the last 7 days.</p>`;
+    return `<h2 class="section-title">PS5 reviews</h2><p class="section-sub">PS5 game reviews from IGN and Push Square in the last 7 days.</p>`;
   }
   if (tab.id === 'sports') {
     const shield = settings.sport === 'shield';
@@ -340,7 +343,6 @@ async function openReader(id) {
   }
   currentItem = item;
   const src = sourceById(item.source);
-  const reddit = item.reddit || item.source === 'til';
   $('#reader-source').textContent = src.name;
   $('#reader-open').href = item.url;
   $('#tldr-btn').disabled = false;
@@ -349,17 +351,12 @@ async function openReader(id) {
   $('#reader-scroll').scrollTop = 0;
 
   const meta = [item.author, fmtDate(item.published), item.readingMinutes && `${item.readingMinutes} min read`].filter(Boolean);
-  if (reddit && item.score != null) meta.push(`▲ ${compact(item.score)} · ${compact(item.comments || 0)} comments`);
   const score = item.section === 'reviews' && item.score != null ? `<span class="score ${scoreClass(item.score, item.scoreMax)}">${esc(item.score)}</span>` : '';
 
-  const head = reddit
+  const head = item.fact
     ? `<div class="r-src">${badge(src)} ${esc(src.name)}</div>
        <p class="r-post">${esc(item.title)}</p>
-       <div class="r-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join('')}</div>
-       <div class="btn-row" style="justify-content:flex-start">
-         <a class="btn secondary" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Reddit thread</a>
-         ${item.link && !/reddit\.com/.test(item.link) ? `<a class="btn secondary" href="${esc(item.link)}" target="_blank" rel="noopener noreferrer">Source: ${esc(host(item.link))}</a>` : ''}
-       </div>`
+       <div class="r-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join('')}</div>`
     : `<div class="r-src">${badge(src)} ${esc(src.name)} ${score}</div>
        <h1 class="r-title">${esc(item.title)}</h1>
        <div class="r-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join('')}</div>
@@ -378,13 +375,10 @@ async function openReader(id) {
   const body = $('#r-body');
   if (article?.contentHtml) {
     item._text = article.textContent;
-    body.innerHTML = `${reddit ? `<div class="r-divider">From ${esc(item.sourceSite || host(item.link))}${item.sourceTitle ? ` — ${esc(item.sourceTitle)}` : ''}</div>` : ''}${cleanHtml(article.contentHtml)}`;
+    body.innerHTML = `${item.fact ? `<div class="r-divider">From Wikipedia: ${esc(wikiTitle(item.url))}</div>` : ''}${cleanHtml(article.contentHtml)}`;
   } else {
     item._text = [item.title, item.summary].filter(Boolean).join('. ');
-    body.innerHTML = reddit
-      ? ''
-      : `${item.summary ? `<p>${esc(item.summary)}</p>` : ''}<div class="r-note">A reader version of this story isn't available.<br /><a class="btn" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Open on ${esc(host(item.url))}</a></div>`;
-    if (reddit) $('#tldr-btn').disabled = !item.summary;
+    body.innerHTML = `${item.summary ? `<p>${esc(item.summary)}</p>` : ''}<div class="r-note">A reader version of this story isn't available.<br /><a class="btn" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Open on ${esc(host(item.url))}</a></div>`;
   }
 }
 
@@ -476,6 +470,7 @@ async function openSettings() {
   const sources = state.feed?.sources || [];
   const groups = [
     ['news', 'News'],
+    ['tech', 'Tech'],
     ['reviews', 'Reviews'],
     ['sports', 'Sport'],
   ];

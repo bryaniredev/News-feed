@@ -4,8 +4,9 @@ on:
   push:
     branches: [main, master, 'claude/**']
   schedule:
-    # Hourly, at a quiet minute.
-    - cron: '17 * * * *'
+    # Every 30 minutes at quiet minutes. GitHub skips many scheduled runs when it is busy,
+    # so asking more often gets closer to the hourly refresh we actually want.
+    - cron: '7,37 * * * *'
   workflow_dispatch:
 
 permissions:

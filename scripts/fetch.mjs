@@ -6,13 +6,13 @@
 // Env:
 //   OUT_DIR            output directory (default: site/data)
 //   PREVIOUS_SITE_URL  live site URL; a source that fails this run keeps the
-//                      items it had in the previous deployment.
+//                      recent items it had in the previous deployment.
 
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NEWS_SOURCES, REVIEW_SOURCES, SPORT_SOURCES, TREND_REGIONS } from './sources.mjs';
-import { extractArticle, fetchText, hashId, log, mapLimit, parseFeed, scrapeArticleLinks, stripHtml } from './lib.mjs';
+import { NEWS_SOURCES, REVIEW_SOURCES, SPORT_SOURCES, TECH_SOURCES, TREND_REGIONS } from './sources.mjs';
+import { cleanFragment, extractArticle, fetchText, hashId, log, mapLimit, parseDykHooks, parseFeed, scrapeArticleLinks, stripHtml } from './lib.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const OUT_DIR = path.resolve(process.env.OUT_DIR || path.join(ROOT, 'site/data'));
@@ -20,6 +20,9 @@ const ARTICLE_DIR = path.join(OUT_DIR, 'articles');
 const PREVIOUS = (process.env.PREVIOUS_SITE_URL || '').replace(/\/$/, '');
 const DAY = 864e5;
 const EXTRACT_CONCURRENCY = 6;
+// A failing source keeps the previous run's items only while they are this fresh.
+const MAX_STALE_DAYS = 2;
+const WIKI_UA = 'NewsstandFeed/1.0 (https://github.com/bryaniredev/News-feed; personal news reader)';
 
 /* --------------------------------------------------------- list sources */
 
@@ -49,96 +52,64 @@ async function itemsFromPage(src, limit) {
   return links.map((l) => ({ ...l, summary: '', published: null, image: '' }));
 }
 
+// Applies a source's include/exclude/age filters.
+function keep(src, items, { requireDate = false } = {}) {
+  const maxAge = (src.maxAgeDays ?? 7) * DAY;
+  let shopping = 0;
+  const kept = items.filter((i) => {
+    if (src.exclude?.test(`${i.title} ${i.url}`)) {
+      shopping++;
+      return false;
+    }
+    if (src.include && !src.include.test(i.url)) return false;
+    if (i.published ? Date.now() - Date.parse(i.published) > maxAge : requireDate) return false;
+    return true;
+  });
+  if (shopping) log(`  ${src.name}: skipped ${shopping} shopping posts`);
+  return kept;
+}
+
 async function listGeneric(src) {
-  let items = await itemsFromFeeds(src.feeds, src.limit);
-  if (!items.length && src.page) {
-    try {
-      items = await itemsFromPage(src, src.limit);
-    } catch (err) {
-      if (!src.fallbackFeeds) throw err;
-      log(`  page failed: ${src.page}: ${err.message}`);
-    }
-  }
-  if (!items.length && src.fallbackFeeds) {
-    // Google News titles end in " - Publisher".
-    items = (await itemsFromFeeds(src.fallbackFeeds, src.limit)).map((i) => ({ ...i, title: i.title.replace(/\s+-\s+[^-]+$/, ''), summary: '' }));
-  }
-  return items;
+  let items = keep(src, await itemsFromFeeds(src.feeds, 200));
+  if (!items.length && src.page) items = keep(src, await itemsFromPage(src, 60));
+  return items.slice(0, src.limit);
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const REDDIT_UA = 'web:news-feed-scroller:1.0 (personal news reader)';
-
-// Reddit rate-limits hard, so subreddits are fetched one at a time.
-let redditQueue = Promise.resolve();
-function listReddit(src) {
-  const run = redditQueue.then(() => listRedditNow(src));
-  redditQueue = run.catch(() => {}).then(() => sleep(3000));
-  return run;
-}
-
-async function redditRss(src) {
-  const urls = [`https://www.reddit.com/r/${src.subreddit}/.rss`, `https://old.reddit.com/r/${src.subreddit}/.rss`];
-  for (const u of urls) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const { text } = await fetchText(u, { ua: REDDIT_UA, accept: 'application/atom+xml, application/xml;q=0.9' });
-        const items = parseFeed(text).filter((i) => i.url && i.title);
-        log(`  reddit rss ok: ${u} (${items.length})`);
-        return items;
-      } catch (err) {
-        log(`  reddit rss failed: ${u}: ${err.message}`);
-        if (!/HTTP 429/.test(err.message) || attempt === 2) break;
-        await sleep(15000 * (attempt + 1));
-      }
+async function listWikipediaDyk(src) {
+  let sets = [];
+  try {
+    const { text } = await fetchText('https://en.wikipedia.org/w/api.php?action=featuredfeed&feed=dyk&feedformat=atom', {
+      ua: WIKI_UA,
+      accept: 'application/atom+xml, application/xml',
+    });
+    sets = parseFeed(text)
+      .map((e) => ({ html: e.contentHtml || '', published: e.published }))
+      .sort((a, b) => (Date.parse(b.published) || 0) - (Date.parse(a.published) || 0));
+    log(`  wikipedia dyk feed ok (${sets.length} days)`);
+  } catch (err) {
+    log(`  wikipedia dyk feed failed: ${err.message}`);
+  }
+  if (!sets.length) {
+    // Today's set straight from the Main Page template.
+    const { text } = await fetchText('https://en.wikipedia.org/w/api.php?action=parse&page=Template:Did_you_know&prop=text&format=json&formatversion=2', {
+      ua: WIKI_UA,
+      accept: 'application/json',
+    });
+    sets = [{ html: JSON.parse(text).parse.text, published: new Date().toISOString() }];
+  }
+  const items = [];
+  for (const set of sets) {
+    for (const hook of parseDykHooks(set.html)) {
+      items.push({ title: `Did you know ${hook.text}`, url: hook.url, summary: '', image: '', published: set.published });
     }
   }
-  return [];
-}
-
-async function listRedditNow(src) {
-  const rssItems = await redditRss(src);
-  if (rssItems.length) {
-    return rssItems
-      .filter((i) => !/^\s*\[?(meta|mod post)/i.test(i.title))
-      .slice(0, src.limit)
-      .map((i) => {
-        const linkMatch = /<a href="([^"]+)">\[link\]<\/a>/.exec(i.contentHtml || '');
-        return { ...i, summary: '', link: linkMatch ? linkMatch[1].replace(/&amp;/g, '&') : '' };
-      });
-  }
-  // The JSON API has scores and comment counts but usually refuses cloud servers.
-  const jsonUrls = [
-    `https://www.reddit.com/r/${src.subreddit}/hot.json?limit=${src.limit + 5}&raw_json=1`,
-    `https://old.reddit.com/r/${src.subreddit}/hot.json?limit=${src.limit + 5}&raw_json=1`,
-  ];
-  for (const u of jsonUrls) {
-    try {
-      const { text } = await fetchText(u, { ua: REDDIT_UA, accept: 'application/json' });
-      const posts = JSON.parse(text).data.children.map((c) => c.data).filter((p) => !p.stickied);
-      log(`  reddit json ok: ${u} (${posts.length})`);
-      return posts.slice(0, src.limit).map((p) => ({
-        title: p.title,
-        url: `https://www.reddit.com${p.permalink}`,
-        link: p.url_overridden_by_dest || p.url,
-        summary: p.selftext ? p.selftext.slice(0, 400) : '',
-        published: new Date(p.created_utc * 1000).toISOString(),
-        image: p.preview?.images?.[0]?.source?.url || (/^https?:/.test(p.thumbnail) ? p.thumbnail : ''),
-        author: `u/${p.author}`,
-        score: p.score,
-        comments: p.num_comments,
-      }));
-    } catch (err) {
-      log(`  reddit json failed: ${u}: ${err.message}`);
-    }
-  }
-  return [];
+  return items.slice(0, src.limit);
 }
 
 /* -------------------------------------------------- enrich with reader */
 
 function isExtractable(url) {
-  return /^https?:/.test(url || '') && !/\.(jpe?g|png|gif|gifv|webp|mp4|pdf)(\?|$)/i.test(url) && !/(news\.google\.com|reddit\.com|redd\.it|youtube\.com|youtu\.be|imgur\.com|twitter\.com|x\.com)/i.test(url);
+  return /^https?:/.test(url || '') && !/\.(jpe?g|png|gif|gifv|webp|mp4|pdf)(\?|$)/i.test(url) && !/(news\.google\.com|youtube\.com|youtu\.be|imgur\.com|twitter\.com|x\.com)/i.test(url);
 }
 
 async function enrich(src, rawItems) {
@@ -154,32 +125,27 @@ async function enrich(src, rawItems) {
       published: raw.published || null,
       author: raw.author || '',
     };
-    if (raw.score != null) item.score = raw.score;
-    if (raw.comments != null) item.comments = raw.comments;
-    if (raw.link) item.link = raw.link;
-    if (src.kind === 'reddit') item.reddit = true;
+    if (src.kind === 'wikipedia-dyk') item.fact = true;
 
-    const target = src.kind === 'reddit' ? raw.link : raw.url;
     let article = null;
-    if (isExtractable(target)) {
+    if (isExtractable(raw.url)) {
       try {
-        article = await extractArticle(target);
+        article = await extractArticle(raw.url);
       } catch (err) {
-        log(`    extract failed ${target}: ${err.message}`);
+        log(`    extract failed ${raw.url}: ${err.message}`);
       }
     }
+    // Sites that block article fetches or paywall them often put the full text in the feed.
+    const feedBody = raw.contentHtml ? cleanFragment(raw.contentHtml, raw.url) : null;
+    if (feedBody && feedBody.textContent.length > 800 && feedBody.textContent.length > (article?.textContent?.length || 0) * 1.5) {
+      article = { ...(article || {}), ...feedBody };
+    }
     if (article) {
-      if (src.kind !== 'reddit') {
-        item.title = item.title || article.title;
-        item.image = item.image || article.image;
-        item.summary = item.summary || article.summary;
-        item.published = item.published || article.published;
-        item.author = item.author || article.author;
-      } else {
-        item.image = item.image || article.image;
-        item.sourceTitle = article.title;
-        item.sourceSite = article.siteName || new URL(target).hostname.replace(/^www\./, '');
-      }
+      item.title = item.title || article.title;
+      item.image = item.image || article.image;
+      item.summary = item.summary || article.summary;
+      item.published = item.published || article.published;
+      item.author = item.author || article.author;
       if (article.score != null) {
         item.score = Number(article.score);
         item.scoreMax = Number(article.scoreMax) || 10;
@@ -269,7 +235,8 @@ async function previousItems(sourceId) {
       previousFeed = null;
     }
   }
-  const items = previousFeed?.items?.filter((i) => i.source === sourceId) || [];
+  const cutoff = Date.now() - MAX_STALE_DAYS * DAY;
+  const items = previousFeed?.items?.filter((i) => i.source === sourceId && Date.parse(i.published) >= cutoff) || [];
   // Bring their article bodies across too.
   await mapLimit(items, EXTRACT_CONCURRENCY, async (i) => {
     if (!i.hasContent) return;
@@ -292,9 +259,9 @@ async function runSource(src) {
   let items = [];
   let error = null;
   try {
-    if (src.kind === 'reddit') items = await enrich(src, await listReddit(src));
-    else if (src.kind === 'ign-reviews') items = await listIgnReviews(src);
-    else items = await enrich(src, await listGeneric(src));
+    if (src.kind === 'ign-reviews') items = await listIgnReviews(src);
+    else if (src.kind === 'wikipedia-dyk') items = await enrich(src, await listWikipediaDyk(src));
+    else items = keep(src, await enrich(src, await listGeneric(src)), { requireDate: src.section === 'reviews' });
   } catch (err) {
     error = err.message;
   }
@@ -308,6 +275,9 @@ async function runSource(src) {
   }
   if (!items.length && !error) error = 'No items found';
   log(`  ${src.name}: ${items.length} items${stale ? ' (kept from previous run)' : ''}${error ? `, error: ${error}` : ''} in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  const newest = Math.max(0, ...items.map((i) => Date.parse(i.published) || 0));
+  if (items.length) log(`    newest: ${newest ? new Date(newest).toISOString() : 'undated'}`);
+  for (const i of items.slice(0, 6)) log(`    · ${i.title.slice(0, 110)}`);
   return {
     meta: { id: src.id, name: src.name, section: src.section, color: src.color, page: src.page, count: items.length, ok: items.length > 0, stale, error: items.length ? null : error },
     items,
@@ -318,7 +288,7 @@ async function main() {
   await rm(OUT_DIR, { recursive: true, force: true });
   await mkdir(ARTICLE_DIR, { recursive: true });
 
-  const sources = [...NEWS_SOURCES, ...REVIEW_SOURCES, ...SPORT_SOURCES];
+  const sources = [...NEWS_SOURCES, ...TECH_SOURCES, ...REVIEW_SOURCES, ...SPORT_SOURCES];
   const results = [];
   // A couple of sources at a time; each one fans out its own article fetches.
   await mapLimit(sources, 3, async (src, i) => {
