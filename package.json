@@ -5,7 +5,7 @@
   "description": "A Google Newsstand-style scroller for a hand-picked set of news, review, trend and sports sources.",
   "type": "module",
   "scripts": {
-    "fetch": "node scripts/fetch.mjs",
+    "fetch": "node --max-http-header-size=65536 scripts/fetch.mjs",
     "serve": "node scripts/serve.mjs",
     "test": "node --test scripts/*.test.mjs"
   },

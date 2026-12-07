@@ -16,15 +16,22 @@ export async function fetchText(url, { timeout = 20000, accept, ua = BROWSER_UA 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
-    const res = await fetch(url, {
-      signal: ctrl.signal,
-      redirect: 'follow',
-      headers: {
-        'User-Agent': ua,
-        Accept: accept || 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-IE,en-GB;q=0.9,en;q=0.8',
-      },
-    });
+    let res;
+    try {
+      res = await fetch(url, {
+        signal: ctrl.signal,
+        redirect: 'follow',
+        headers: {
+          'User-Agent': ua,
+          Accept: accept || 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-IE,en-GB;q=0.9,en;q=0.8',
+        },
+      });
+    } catch (err) {
+      // Node reports every network problem as "fetch failed"; the cause says which.
+      const cause = err.cause?.code || err.cause?.message;
+      throw new Error(cause ? `${err.message} (${cause})` : err.message);
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return { text: await res.text(), url: res.url || url };
   } finally {

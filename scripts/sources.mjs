@@ -34,8 +34,10 @@ export const NEWS_SOURCES = [
     name: 'Yahoo Finance',
     section: 'news',
     color: '#6001d2',
-    page: 'https://finance.yahoo.com/news/',
-    feeds: ['https://finance.yahoo.com/news/rssindex', 'https://finance.yahoo.com/rss/topstories'],
+    // Yahoo's general RSS feeds are gone; its per-ticker headline feed covers the big indexes.
+    page: 'https://finance.yahoo.com/topic/latest-news/',
+    feeds: ['https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EDJI,%5EIXIC,%5EFTSE,%5EGDAXI&region=US&lang=en-US'],
+    linkPattern: /^\/(news|m\/[^/]+)\/[^/]+\.html$/,
     exclude: SHOPPING,
     limit: 20,
   },
