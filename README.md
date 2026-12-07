@@ -60,6 +60,8 @@ npm test
 - Reddit blocks requests from cloud servers like GitHub's, so the r/todayilearned and r/Futurology sources were
   replaced with Wikipedia's "Did you know…?", Atlas Obscura, Smithsonian, New Atlas and Singularity Hub.
 - Where a site blocks or paywalls article pages but publishes full text in its feed, the reader view uses the feed.
+- Yahoo Finance no longer publishes general RSS feeds, so the app uses its headline feed for the S&P 500, Dow,
+  Nasdaq, FTSE and DAX, which carries Yahoo's markets and business news.
 - UNILAD doesn't publish a documented RSS feed, so its homepage is scraped for links. A redesign of the
   site may need a tweak to `scripts/sources.mjs`.
 - Copyright in the articles belongs to the publishers. This is meant for personal use. Every story links to
