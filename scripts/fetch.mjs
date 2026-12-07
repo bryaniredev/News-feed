@@ -49,7 +49,7 @@ async function itemsFromPage(src, limit) {
   const { text, url } = await fetchText(src.page);
   const links = scrapeArticleLinks(text, url, { pattern: src.linkPattern, limit });
   log(`  scraped ${links.length} links from ${src.page}`);
-  return links.map((l) => ({ ...l, summary: '', published: null, image: '' }));
+  return links.map((l) => ({ ...l, summary: '', published: null, image: '', scraped: true }));
 }
 
 // Applies a source's include/exclude/age filters.
@@ -76,37 +76,25 @@ async function listGeneric(src) {
 }
 
 async function listWikipediaDyk(src) {
-  let sets = [];
-  try {
-    const { text } = await fetchText('https://en.wikipedia.org/w/api.php?action=featuredfeed&feed=dyk&feedformat=atom', {
-      ua: WIKI_UA,
-      accept: 'application/atom+xml, application/xml',
-    });
-    sets = parseFeed(text)
-      .map((e) => ({ html: e.contentHtml || '', published: e.published }))
-      .sort((a, b) => (Date.parse(b.published) || 0) - (Date.parse(a.published) || 0));
-    log(`  wikipedia dyk feed ok (${sets.length} days)`);
-  } catch (err) {
-    log(`  wikipedia dyk feed failed: ${err.message}`);
-  }
-  if (!sets.length) {
-    // Today's set straight from the Main Page template.
-    const { text } = await fetchText('https://en.wikipedia.org/w/api.php?action=parse&page=Template:Did_you_know&prop=text&format=json&formatversion=2', {
-      ua: WIKI_UA,
-      accept: 'application/json',
-    });
-    sets = [{ html: JSON.parse(text).parse.text, published: new Date().toISOString() }];
-  }
-  const items = [];
-  for (const set of sets) {
-    for (const hook of parseDykHooks(set.html)) {
-      items.push({ title: `Did you know ${hook.text}`, url: hook.url, summary: '', image: '', published: set.published });
-    }
-  }
-  return items.slice(0, src.limit);
+  // Today's set, straight from the Main Page template.
+  const { text } = await fetchText('https://en.wikipedia.org/w/api.php?action=parse&page=Template:Did_you_know&prop=text&format=json&formatversion=2', {
+    ua: WIKI_UA,
+    accept: 'application/json',
+  });
+  const published = new Date().toISOString();
+  return parseDykHooks(JSON.parse(text).parse.text)
+    .slice(0, src.limit)
+    .map((hook) => ({ title: `Did you know ${hook.text}`, url: hook.url, summary: '', image: '', published }));
 }
 
 /* -------------------------------------------------- enrich with reader */
+
+// "Attack on Titan 3 Review - IGN" → "Attack on Titan 3 Review"
+function siteless(title, siteName) {
+  if (!siteName) return title;
+  const esc = siteName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return title.replace(new RegExp(`\\s+[-|–—]\\s+${esc}\\s*$`, 'i'), '').trim() || title;
+}
 
 function isExtractable(url) {
   return /^https?:/.test(url || '') && !/\.(jpe?g|png|gif|gifv|webp|mp4|pdf)(\?|$)/i.test(url) && !/(news\.google\.com|youtube\.com|youtu\.be|imgur\.com|twitter\.com|x\.com)/i.test(url);
@@ -141,7 +129,8 @@ async function enrich(src, rawItems) {
       article = { ...(article || {}), ...feedBody };
     }
     if (article) {
-      item.title = item.title || article.title;
+      // Link text scraped from a listing page is often messy ("7 2d ago … Review 2d ago - …").
+      if (article.title && (raw.scraped || !item.title)) item.title = siteless(article.title, article.siteName);
       item.image = item.image || article.image;
       item.summary = item.summary || article.summary;
       item.published = item.published || article.published;

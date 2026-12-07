@@ -6,9 +6,9 @@
 //   include     regex the item's URL must match
 //   maxAgeDays  drop items published longer ago than this (default 7)
 
-// Shopping posts: deals, coupons, discounts and gift guides.
+// Shopping posts: deals, coupons, discounts, gift guides and "8 Best X (2026)" buying guides.
 const SHOPPING =
-  /\b(deals?|coupons?|promo codes?|discount(s|ed)?|black friday|cyber monday|prime day|gift guides?|lowest price|price drops?|\d+ ?% off|\d+ percent off)\b|[$£€]\s?\d[\d.,]*\s+off\b|\/(deals|coupons?|shopping)\//i;
+  /\b(deals?|coupons?|promo codes?|discount(s|ed)?|black friday|cyber monday|prime day|gift guides?|lowest price|price drops?|\d+ ?% off|\d+ percent off)\b|[$£€]\s?\d[\d.,]*\s+off\b|^\s*(the\s+)?\d+\s+best\b|\bbest\b.*\(20\d\d\)|\/(deals|coupons?|shopping)\//i;
 
 export const NEWS_SOURCES = [
   {
