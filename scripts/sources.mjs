@@ -30,6 +30,16 @@ export const NEWS_SOURCES = [
     limit: 25,
   },
   {
+    id: 'yahoo-finance',
+    name: 'Yahoo Finance',
+    section: 'news',
+    color: '#6001d2',
+    page: 'https://finance.yahoo.com/news/',
+    feeds: ['https://finance.yahoo.com/news/rssindex', 'https://finance.yahoo.com/rss/topstories'],
+    exclude: SHOPPING,
+    limit: 20,
+  },
+  {
     // Stands in for r/todayilearned: Wikipedia's "Did you know…?" facts, one card per fact.
     id: 'wiki-dyk',
     name: 'Did You Know',

@@ -2,7 +2,7 @@
 
 A Google Newsstand-style scrolling news reader, hosted on GitHub Pages.
 
-- **For you**: UNILAD, RTÉ News, Wikipedia's "Did you know…?" facts, Atlas Obscura and Smithsonian, with a chip for each source.
+- **For you**: UNILAD, RTÉ News, Yahoo Finance, Wikipedia's "Did you know…?" facts, Atlas Obscura and Smithsonian, with a chip for each source.
 - **Tech**: The Verge, Engadget, Ars Technica, WIRED, New Atlas and Singularity Hub. Deals, coupons and gift guides are filtered out.
 - **Reviews**: PS5 game reviews from IGN and Push Square in the last 7 days, with review scores.
 - **Trending**: Google Trends' top searches in Ireland and the UK over the past 24 hours, with related stories.
