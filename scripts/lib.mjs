@@ -12,7 +12,17 @@ export function hashId(str) {
   return createHash('sha1').update(str).digest('hex').slice(0, 12);
 }
 
-export async function fetchText(url, { timeout = 20000, accept, ua = BROWSER_UA } = {}) {
+// Retries once after a network error (timeout, dropped connection), but not after an HTTP error.
+export async function fetchText(url, opts = {}) {
+  try {
+    return await fetchOnce(url, opts);
+  } catch (err) {
+    if (/^HTTP /.test(err.message)) throw err;
+    return fetchOnce(url, opts);
+  }
+}
+
+async function fetchOnce(url, { timeout = 20000, accept, ua = BROWSER_UA } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   try {

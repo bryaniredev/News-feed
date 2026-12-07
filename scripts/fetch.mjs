@@ -28,15 +28,9 @@ const WIKI_UA = 'NewsstandFeed/1.0 (https://github.com/bryaniredev/News-feed; pe
 
 async function itemsFromFeeds(feeds = [], limit) {
   const errors = [];
-  const accept = 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5';
   for (const feedUrl of feeds) {
     try {
-      // Retry once after a network error (timeouts, dropped connections), not after an HTTP error.
-      const { text } = await fetchText(feedUrl, { accept }).catch((err) => {
-        if (/^HTTP /.test(err.message)) throw err;
-        log(`  retrying ${feedUrl}: ${err.message}`);
-        return fetchText(feedUrl, { accept });
-      });
+      const { text } = await fetchText(feedUrl, { accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5' });
       const items = parseFeed(text).filter((i) => i.url && i.title);
       if (items.length) {
         log(`  feed ok: ${feedUrl} (${items.length})`);
